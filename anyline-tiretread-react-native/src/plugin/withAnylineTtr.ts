@@ -6,6 +6,10 @@ import {
   type ConfigPlugin,
 } from '@expo/config-plugins';
 import path from 'path';
+import {
+  expoSdkMajorVersion,
+  withKotlinVersionFromProperty,
+} from './kotlinVersion';
 
 const pkg = require(path.resolve(__dirname, '..', '..', '..', 'package.json'));
 
@@ -53,6 +57,11 @@ const withAnylineTtrAndroid: ConfigPlugin = (config) => {
     if (c.modResults.language !== 'groovy') {
       return c;
     }
+
+    c.modResults.contents = withKotlinVersionFromProperty(
+      c.modResults.contents,
+      expoSdkMajorVersion(c.sdkVersion, c.modRequest.projectRoot)
+    );
 
     const contents = c.modResults.contents;
     if (contents.includes(ANYLINE_MAVEN_URL)) {

@@ -82,8 +82,8 @@ android {
         applicationId "io.anyline.tiretread.reactnative.example"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 16002000
-        versionName "16.2.0"
+        versionCode 17000000
+        versionName "17.0.0"
     }
     buildTypes {
         debug {

@@ -3,8 +3,8 @@ require "json"
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
 # Bundled SDK pin. Updated together at release time.
-anyline_ttr_sdk_version  = '16.2.0'
-anyline_ttr_sdk_checksum = '7c679ec955b072afc68a547820c9f3710195b182b83786163183b64bc683a263'
+anyline_ttr_sdk_version  = '17.0.0'
+anyline_ttr_sdk_checksum = 'bbb4702df8b0b67cadf41194c96aea3233be9a3dab924d4e4b9cc6bb7c6697aa'
 
 Pod::Spec.new do |s|
   s.name         = "anyline-ttr-react-native"

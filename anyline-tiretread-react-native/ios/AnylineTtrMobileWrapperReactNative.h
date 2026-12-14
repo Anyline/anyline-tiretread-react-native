@@ -1,5 +1,7 @@
 #import <React/RCTBridgeModule.h>
+#import <React/RCTEventEmitter.h>
 
-@interface AnylineTtrMobileWrapperReactNative : NSObject <RCTBridgeModule>
+// An event emitter, for the sidewall scan events (TswScanEvent).
+@interface AnylineTtrMobileWrapperReactNative : RCTEventEmitter <RCTBridgeModule>
 
 @end

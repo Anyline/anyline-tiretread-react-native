@@ -7,8 +7,21 @@ public final class AnylineTtrPlugin: NSObject, TTRPresenter {
   private lazy var impl: TTRModuleImpl = {
     let impl = TTRModuleImpl()
     impl.presenter = self
+    impl.emitSidewallEvent = { [weak self] scanId, type in
+      self?.eventSink?(SidewallEventConstants.eventName, [
+        SidewallEventConstants.keyScanId: scanId,
+        SidewallEventConstants.keyType: type,
+      ])
+    }
     return impl
   }()
+
+  /// Delivers a native event to JS; set by the React Native module, which is
+  /// the event emitter.
+  @objc public var eventSink: ((String, [String: Any]) -> Void)?
+
+  /// The native event that carries every sidewall scan event.
+  @objc public static var sidewallScanEventName: String { SidewallEventConstants.eventName }
 
   public override init() {
     super.init()

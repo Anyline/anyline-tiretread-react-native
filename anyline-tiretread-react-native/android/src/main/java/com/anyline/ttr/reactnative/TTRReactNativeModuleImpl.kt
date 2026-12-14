@@ -8,6 +8,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReadableType
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import io.anyline.tiretread.sdk.InternalAPI
 import io.anyline.tiretread.sdk.AnylineTireTreadSdk
 import io.anyline.tiretread.sdk.api.AnylineTireSidewallScanner
@@ -20,6 +21,7 @@ import io.anyline.tiretread.sdk.api.InitOptions
 import io.anyline.tiretread.sdk.api.ScanOutcome
 import io.anyline.tiretread.sdk.api.SdkError
 import io.anyline.tiretread.sdk.api.SdkResult
+import io.anyline.tiretread.sdk.api.TswScanEvent
 import io.anyline.tiretread.sdk.api.TswScanResult
 import io.anyline.tiretread.sdk.api.TswSupportStatus
 import io.anyline.tiretread.sdk.tsw.ui.configs.TswScannerConfig
@@ -52,7 +54,6 @@ internal class TTRReactNativeModuleImpl(
 ) {
 
   private var scanPromise: Promise? = null
-  private var sidewallScanPromise: Promise? = null
   // The sidewall scanner's isSupported() is a suspend function; run it on Main.
   private val sidewallScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
   internal var runtime: TTRRuntimeProtocol = DefaultRuntime(context)
@@ -66,9 +67,31 @@ internal class TTRReactNativeModuleImpl(
       )
     }
 
+  // Launches the sidewall scanner; onEvent is null when the JS caller passed
+  // no onEvent, so the SDK keeps its single-flight guard until the result, as
+  // before events existed. Injectable for tests.
+  internal var runSidewallScan:
+    (Context, String, TswScannerConfig, ((TswScanEvent) -> Unit)?, (TswScanResult) -> Unit) -> Unit =
+    { from, clientId, config, onEvent, onResult ->
+      val scanner = AnylineTireSidewallScanner()
+      if (onEvent == null) {
+        scanner.scan(from = from, clientId = clientId, config = config, onResult = onResult)
+      } else {
+        scanner.scan(from = from, clientId = clientId, config = config, onEvent = onEvent, onResult = onResult)
+      }
+    }
+
+  // Sends one sidewall scan event to JS. Injectable for tests.
+  internal var emitSidewallEvent: (Map<String, Any?>) -> Unit = { body ->
+    if (context.hasActiveCatalystInstance()) {
+      context
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(SidewallEventConstants.EVENT_NAME, BridgeValue.toWritableMap(body))
+    }
+  }
+
   fun invalidate() {
     scanPromise = null
-    sidewallScanPromise = null
     sidewallScope.cancel()
   }
 
@@ -223,32 +246,36 @@ internal class TTRReactNativeModuleImpl(
     promise.resolve(BuildConfig.WRAPPER_VERSION)
   }
 
+  // Each scan replies through its own promise. The single-flight guard is the
+  // SDK's: it refuses a second scan with ALREADY_RUNNING and accepts one
+  // started from ScannerClosed.
   fun tireSidewallScan(options: ReadableMap, promise: Promise) {
-    if (sidewallScanPromise != null) {
-      promise.resolve(
-        BridgeValue.toWritableMap(
-          sidewallFailed(ErrorCode.ALREADY_RUNNING, "A sidewall scan is already in progress."),
-        ),
-      )
-      return
-    }
-
     val clientId = options.getString("clientId")?.trim().orEmpty()
     val configJson = options.getString("configJson")
+    val scanId = options.getIntOrNull(SidewallEventConstants.OPTION_SCAN_ID)
 
-    sidewallScanPromise = promise
-    AnylineTireSidewallScanner().scan(
-      from = context.currentActivity ?: context,
-      clientId = clientId,
-      config = buildSidewallConfig(configJson),
-    ) { result ->
-      val pending = sidewallScanPromise ?: return@scan
-      sidewallScanPromise = null
-      resolveOnJs {
-        pending.resolve(BridgeValue.toWritableMap(serializeSidewall(result)))
-      }
+    val onEvent: ((TswScanEvent) -> Unit)? =
+      scanId?.let { id -> { event -> forwardSidewallEvent(id, event) } }
+    runSidewallScan(context.currentActivity ?: context, clientId, buildSidewallConfig(configJson), onEvent) { result ->
+      resolveOnJs { promise.resolve(BridgeValue.toWritableMap(serializeSidewall(result))) }
     }
   }
+
+  // Forwards a known SDK event to JS. An event type this plugin version does
+  // not know is not forwarded.
+  internal fun forwardSidewallEvent(scanId: Int, event: TswScanEvent) {
+    val type = sidewallEventType(event) ?: return
+    emitSidewallEvent(
+      mapOf(SidewallEventConstants.KEY_SCAN_ID to scanId, SidewallEventConstants.KEY_TYPE to type),
+    )
+  }
+
+  internal fun sidewallEventType(event: TswScanEvent): String? =
+    when (event) {
+      is TswScanEvent.CameraStarted -> SidewallEventConstants.TYPE_CAMERA_STARTED
+      is TswScanEvent.ScannerClosed -> SidewallEventConstants.TYPE_SCANNER_CLOSED
+      else -> null
+    }
 
   fun tireSidewallIsSupported(promise: Promise) {
     sidewallScope.launch {
@@ -398,12 +425,6 @@ internal class TTRReactNativeModuleImpl(
         )
       else -> mapOf("supported" to true, "userResolvable" to false)
     }
-
-  private fun sidewallFailed(code: ErrorCode, message: String): Map<String, Any?> =
-    mapOf(
-      "kind" to "failed",
-      "error" to SdkError(code = code, message = message).toMap(),
-    )
 
   internal fun buildSidewallConfig(configJson: String?): TswScannerConfig {
     val config = TswScannerConfig()

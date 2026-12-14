@@ -16,8 +16,17 @@ RCT_EXPORT_MODULE()
   self = [super init];
   if (self) {
     _plugin = [AnylineTtrPlugin new];
+    __weak AnylineTtrMobileWrapperReactNative *weakSelf = self;
+    _plugin.eventSink = ^(NSString *name, NSDictionary<NSString *, id> *body) {
+      [weakSelf sendEventWithName:name body:body];
+    };
   }
   return self;
+}
+
+- (NSArray<NSString *> *)supportedEvents
+{
+  return @[ AnylineTtrPlugin.sidewallScanEventName ];
 }
 
 - (dispatch_queue_t)methodQueue

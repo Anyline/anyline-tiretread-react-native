@@ -10,8 +10,8 @@ let package = Package(
   targets: [
     .binaryTarget(
       name: "AnylineTireTreadSdk",
-      url: "https://ttr-sdk-ios.anyline.io/stable/16.2.0/AnylineTireTreadSdk_spm_16.2.0.zip",
-      checksum: "7c679ec955b072afc68a547820c9f3710195b182b83786163183b64bc683a263"
+      url: "https://ttr-sdk-ios.anyline.io/stable/17.0.0/AnylineTireTreadSdk_spm_17.0.0.zip",
+      checksum: "bbb4702df8b0b67cadf41194c96aea3233be9a3dab924d4e4b9cc6bb7c6697aa"
     ),
     .target(
       name: "TTRModuleImpl",

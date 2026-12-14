@@ -8,11 +8,11 @@ Measure tire tread depth from a smartphone camera. The SDK captures frames on-de
 
 ## Requirements
 
-- React Native 0.75+
+- React Native 0.79+ (Expo SDK 53+)
 - Node 18+
 - Camera with autofocus and 1080p capability
 - Stable internet connection
-- **Android** 6.0+ (API 23)
+- **Android** 6.0+ (API 23), with Kotlin 2.2 or later (see [Android](#android) and [Expo](#expo))
 - **iOS** 15.0+
 
 ### Building for iOS with Xcode 26.6 or Later
@@ -43,6 +43,23 @@ allprojects {
   }
 }
 ```
+
+#### Kotlin 2.2
+
+The module needs Kotlin 2.2 or later on Android. In `android/build.gradle`, set `kotlinVersion` and give the Kotlin Gradle plugin that version. The React Native template declares the Kotlin Gradle plugin without a version, and then `kotlinVersion` alone does not change the Kotlin compiler:
+
+```gradle
+buildscript {
+  ext {
+    kotlinVersion = "2.2.21"
+  }
+  dependencies {
+    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
+  }
+}
+```
+
+With an older Kotlin, the build stops with `@anyline/tire-tread-react-native-module needs Kotlin 2.2 or later on Android`. For Expo apps, see [Expo](#expo).
 
 ### iOS
 
@@ -379,6 +396,7 @@ This module includes an Expo config plugin that automatically:
 - adds `NSCameraUsageDescription` to your iOS `Info.plist`
 - adds `CAMERA` permission to your Android `AndroidManifest.xml`
 - adds the Anyline Android Maven repository to the project repositories
+- makes the Kotlin Gradle plugin follow `android.kotlinVersion`, and stops the build with a clear message when the Kotlin version is older than 2.2
 
 ```json
 {
@@ -387,6 +405,23 @@ This module includes an Expo config plugin that automatically:
   ]
 }
 ```
+
+The module needs Kotlin 2.2 or later on Android. Set it with [`expo-build-properties`](https://docs.expo.dev/versions/latest/sdk/build-properties/):
+
+```json
+{
+  "plugins": [
+    "@anyline/tire-tread-react-native-module",
+    ["expo-build-properties", { "android": { "kotlinVersion": "2.2.20" } }]
+  ]
+}
+```
+
+Use a Kotlin version of 2.2 or later that your Expo SDK supports:
+
+- **Expo SDK 53**: 2.2.0, 2.2.10, 2.2.20 or 2.2.21. The config plugin sets the matching KSP version, which Expo SDK 53 does not know for Kotlin 2.2.
+- **Expo SDK 54**: 2.2.0, 2.2.10 or 2.2.20.
+- **Expo SDK 55**: 2.2.0, 2.2.10, 2.2.20, 2.2.21, 2.3.0 or 2.3.1. Also update `react-native-gesture-handler` to 2.33.1 or later; the version Expo SDK 55 installs does not compile with Kotlin 2.2.
 
 > **Note:** This module uses native code and is not compatible with Expo Go. You must use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) (`npx expo run:android` / `npx expo run:ios`).
 

@@ -8,11 +8,11 @@ Measure tire tread depth from a smartphone camera. The SDK captures frames on-de
 
 ## Requirements
 
-- React Native 0.75+
+- React Native 0.79+ (Expo SDK 53+)
 - Node 18+
 - Camera with autofocus and 1080p capability
 - Stable internet connection
-- **Android** 6.0+ (API 23)
+- **Android** 6.0+ (API 23), with Kotlin 2.2 or later (see [Android](#android) and [Expo](#expo))
 - **iOS** 15.0+
 
 ### Building for iOS with Xcode 26.6 or Later
@@ -43,6 +43,23 @@ allprojects {
   }
 }
 ```
+
+#### Kotlin 2.2
+
+The module needs Kotlin 2.2 or later on Android. In `android/build.gradle`, set `kotlinVersion` and give the Kotlin Gradle plugin that version. The React Native template declares the Kotlin Gradle plugin without a version, and then `kotlinVersion` alone does not change the Kotlin compiler:
+
+```gradle
+buildscript {
+  ext {
+    kotlinVersion = "2.2.21"
+  }
+  dependencies {
+    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
+  }
+}
+```
+
+With an older Kotlin, the build stops with `@anyline/tire-tread-react-native-module needs Kotlin 2.2 or later on Android`. For Expo apps, see [Expo](#expo).
 
 ### iOS
 
@@ -260,7 +277,7 @@ All functions are fully typed. Return types and error shapes are available via T
 
 ### Tire Sidewall (TSW)
 
-- `TireSidewall.scan({ clientId, config? })` — Open the sidewall scanner, returns `TswScanOutcome`
+- `TireSidewall.scan({ clientId, config?, onEvent? })` — Open the sidewall scanner, returns `TswScanOutcome`; `onEvent` receives the scan events
 - `TireSidewall.isSupported()` — Check whether the device can run the sidewall scanner
 - `TireSidewall.resolvePlayServices()` — Show the Play Services resolution dialog (Android only)
 
@@ -500,6 +517,41 @@ Render the captured image directly from the base64 payload:
 <Image source={{ uri: `data:image/jpeg;base64,${outcome.imageBase64}` }} />
 ```
 
+### Scan events (optional)
+
+Pass `onEvent` to follow the scan while it runs. Each event has a `type`; compare it against `TswScanEventType`:
+
+- `TswScanEventType.CameraStarted`: the camera shows its first frame. Sent at most once, and not sent when the scanner closes before the camera starts.
+- `TswScanEventType.ScannerClosed`: the scanner is gone and the camera is released. Sent exactly once for every scan that opened the scanner, also when the scan was aborted or failed. From here on you can navigate or open the camera again, for example to start another scan.
+
+`ScannerClosed` says nothing about the reading: that is still the outcome `TireSidewall.scan` resolves with, which can arrive before or after `ScannerClosed`. A scan that is refused before the scanner opens (for example with `ALREADY_RUNNING`) sends no events.
+
+New event types may be added in later versions, so keep a `default` branch:
+
+```typescript
+import { TireSidewall, TswScanEventType } from '@anyline/tire-tread-react-native-module';
+
+const outcome = await TireSidewall.scan({
+  clientId: 'YOUR_SIDEWALL_CLIENT_ID',
+  onEvent: (event) => {
+    switch (event.type) {
+      case TswScanEventType.CameraStarted:
+        hideLoading();
+        break;
+      case TswScanEventType.ScannerClosed:
+        // The camera is free: start the next scan, also one that uses the camera.
+        startNextScan();
+        break;
+      default:
+        // Newer versions may add events.
+        break;
+    }
+  },
+});
+```
+
+Without `onEvent`, `TireSidewall.scan` behaves as before: a second scan is accepted only once the first one's outcome has arrived.
+
 ### Configuration (`TireSidewallConfig`)
 
 | Field | Type | Notes |
@@ -571,6 +623,7 @@ This module includes an Expo config plugin that automatically:
 - adds `NSCameraUsageDescription` to your iOS `Info.plist`
 - adds `CAMERA` permission to your Android `AndroidManifest.xml`
 - adds the Anyline Android Maven repository to the project repositories
+- makes the Kotlin Gradle plugin follow `android.kotlinVersion`, and stops the build with a clear message when the Kotlin version is older than 2.2
 
 ```json
 {
@@ -579,6 +632,23 @@ This module includes an Expo config plugin that automatically:
   ]
 }
 ```
+
+The module needs Kotlin 2.2 or later on Android. Set it with [`expo-build-properties`](https://docs.expo.dev/versions/latest/sdk/build-properties/):
+
+```json
+{
+  "plugins": [
+    "@anyline/tire-tread-react-native-module",
+    ["expo-build-properties", { "android": { "kotlinVersion": "2.2.20" } }]
+  ]
+}
+```
+
+Use a Kotlin version of 2.2 or later that your Expo SDK supports:
+
+- **Expo SDK 53**: 2.2.0, 2.2.10, 2.2.20 or 2.2.21. The config plugin sets the matching KSP version, which Expo SDK 53 does not know for Kotlin 2.2.
+- **Expo SDK 54**: 2.2.0, 2.2.10 or 2.2.20.
+- **Expo SDK 55**: 2.2.0, 2.2.10, 2.2.20, 2.2.21, 2.3.0 or 2.3.1. Also update `react-native-gesture-handler` to 2.33.1 or later; the version Expo SDK 55 installs does not compile with Kotlin 2.2.
 
 > **Note:** This module uses native code and is not compatible with Expo Go. You must use a [development build](https://docs.expo.dev/develop/development-builds/introduction/) (`npx expo run:android` / `npx expo run:ios`).
 

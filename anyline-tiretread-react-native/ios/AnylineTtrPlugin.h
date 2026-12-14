@@ -3,6 +3,12 @@
 
 @interface AnylineTtrPlugin : NSObject
 
+/// Delivers a native event to JS; set by the React Native module.
+@property(nonatomic, copy) void (^eventSink)(NSString *name, NSDictionary<NSString *, id> *body);
+
+/// The native event that carries every sidewall scan event.
+@property(class, nonatomic, readonly) NSString *sidewallScanEventName;
+
 - (void)isDeviceSupportedWithResolver:(RCTPromiseResolveBlock)resolve
                              rejecter:(RCTPromiseRejectBlock)reject;
 

@@ -10,7 +10,7 @@ pluginManagement {
                 useModule("com.android.tools.build:gradle:8.7.3")
             }
             if (requested.id.id == 'kotlin-android') {
-                useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:2.0.21")
+                useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.21")
             }
         }
     }

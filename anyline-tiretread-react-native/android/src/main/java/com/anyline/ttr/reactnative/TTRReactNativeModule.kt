@@ -69,4 +69,12 @@ class TTRReactNativeModule(context: ReactApplicationContext) :
 
   @ReactMethod
   fun tireSidewallResolvePlayServices(promise: Promise) = impl.tireSidewallResolvePlayServices(promise)
+
+  // Required by NativeEventEmitter on the JS side. The sidewall events are
+  // emitted per scan, so there is nothing to start or stop here.
+  @ReactMethod
+  fun addListener(@Suppress("UNUSED_PARAMETER") eventName: String) = Unit
+
+  @ReactMethod
+  fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) = Unit
 }
