@@ -482,7 +482,7 @@ final class TTRModuleImplTests: XCTestCase {
     impl.presenter = presenter // held strongly; `presenter` is a weak property
     var capturedClientId: String?
     var capturedConfig: TswScannerConfig?
-    impl.runSidewallScan = { _, clientId, config, _ in
+    impl.runSidewallScan = { _, clientId, config, _, _ in
       capturedClientId = clientId
       capturedConfig = config
     }
@@ -502,7 +502,7 @@ final class TTRModuleImplTests: XCTestCase {
     let presenter = FakePresenter()
     impl.presenter = presenter // held strongly; `presenter` is a weak property
     var capturedConfig: TswScannerConfig?
-    impl.runSidewallScan = { _, _, config, _ in capturedConfig = config }
+    impl.runSidewallScan = { _, _, config, _, _ in capturedConfig = config }
 
     impl.tireSidewallScan(options: ["clientId": "c", "configJson": "{ not valid"]) { _ in }
 
@@ -510,19 +510,57 @@ final class TTRModuleImplTests: XCTestCase {
     XCTAssertEqual(capturedConfig?.texts.textAlignTire, "Align the tire within the overlay")
   }
 
-  func testTireSidewallScanAlreadyRunningReturnsError() {
+  func testTireSidewallScanAcceptsASecondScanAndResolvesEachOnItsOwn() {
     let presenter = FakePresenter()
     impl.presenter = presenter // held strongly; `presenter` is a weak property
-    // First scan captures the completion but never finishes.
-    impl.runSidewallScan = { _, _, _, _ in }
+    // The single-flight guard is the SDK's; the impl forwards every scan.
+    var onResults: [(TswScanResult) -> Void] = []
+    impl.runSidewallScan = { _, _, _, _, onResult in onResults.append(onResult) }
+
+    var first: Any?
+    var second: Any?
+    impl.tireSidewallScan(options: ["clientId": "c"]) { result in first = result }
+    impl.tireSidewallScan(options: ["clientId": "c"]) { result in second = result }
+    XCTAssertEqual(onResults.count, 2)
+    onResults[1](TswScanResult.Aborted.shared)
+    onResults[0](TswScanResult.Aborted.shared)
+
+    XCTAssertEqual((first as? NSDictionary)?["kind"] as? String, "aborted")
+    XCTAssertEqual((second as? NSDictionary)?["kind"] as? String, "aborted")
+  }
+
+  func testTireSidewallScanWithoutScanIdPassesNoOnEvent() {
+    let presenter = FakePresenter()
+    impl.presenter = presenter // held strongly; `presenter` is a weak property
+    var hadOnEvent: Bool?
+    impl.runSidewallScan = { _, _, _, onEvent, _ in hadOnEvent = onEvent != nil }
+
     impl.tireSidewallScan(options: ["clientId": "c"]) { _ in }
 
-    var resolved: Any?
-    impl.tireSidewallScan(options: ["clientId": "c"]) { result in resolved = result }
+    XCTAssertEqual(hadOnEvent, false)
+  }
 
-    let map = resolved as? NSDictionary
-    XCTAssertEqual(map?["kind"] as? String, "failed")
-    XCTAssertEqual((map?["error"] as? NSDictionary)?["code"] as? String, "ALREADY_RUNNING")
+  func testTireSidewallScanWithScanIdPassesOnEvent() {
+    let presenter = FakePresenter()
+    impl.presenter = presenter // held strongly; `presenter` is a weak property
+    var hadOnEvent: Bool?
+    impl.runSidewallScan = { _, _, _, onEvent, _ in hadOnEvent = onEvent != nil }
+
+    impl.tireSidewallScan(options: ["clientId": "c", SidewallEventConstants.optionScanId: 3]) { _ in }
+
+    XCTAssertEqual(hadOnEvent, true)
+  }
+
+  func testTireSidewallScanRefusedForMissingViewControllerIsMarkedAndSendsNoEvent() {
+    var emitted: [(Int, String)] = []
+    impl.emitSidewallEvent = { scanId, type in emitted.append((scanId, type)) }
+    var resolved: Any?
+    impl.tireSidewallScan(options: ["clientId": "c", SidewallEventConstants.optionScanId: 3]) { result in
+      resolved = result
+    }
+
+    XCTAssertEqual((resolved as? NSDictionary)?[SidewallEventConstants.outcomeRefused] as? Bool, true)
+    XCTAssertTrue(emitted.isEmpty)
   }
 
   func testTireSidewallScanWithoutViewControllerReturnsInvalidArgument() {

@@ -52,6 +52,8 @@ type TireIdFeedbackArgs = {
 type TireSidewallScanArgs = {
   clientId: string;
   configJson: string | null;
+  /** Set only when the caller passed onEvent; native echoes it on every event. */
+  scanId?: number;
 };
 
 export interface Spec {
@@ -79,4 +81,7 @@ export interface Spec {
   tireSidewallScan(options: TireSidewallScanArgs): Promise<TswScanOutcome>;
   tireSidewallIsSupported(): Promise<TireSidewallSupport>;
   tireSidewallResolvePlayServices(): Promise<void>;
+  // Required by NativeEventEmitter for the sidewall scan events.
+  addListener(eventName: string): void;
+  removeListeners(count: number): void;
 }

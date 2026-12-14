@@ -15,6 +15,7 @@ import io.anyline.tiretread.sdk.api.ScanOutcome
 import io.anyline.tiretread.sdk.api.SdkError
 import io.anyline.tiretread.sdk.api.SdkResult
 import io.anyline.tiretread.sdk.api.EnvironmentLighting
+import io.anyline.tiretread.sdk.api.TswScanEvent
 import io.anyline.tiretread.sdk.api.TswScanMetadata
 import io.anyline.tiretread.sdk.api.TswScanResult
 import io.anyline.tiretread.sdk.api.TswSupportStatus
@@ -550,6 +551,90 @@ class TTRReactNativeModuleImplTest {
     impl.getWrapperVersion(promise)
 
     assertEquals(BuildConfig.WRAPPER_VERSION, promise.resolvedValue)
+  }
+
+  // --- Tire Sidewall (TSW) scan events ---
+
+  private class SidewallScanCall(
+    val onEvent: ((TswScanEvent) -> Unit)?,
+    val onResult: (TswScanResult) -> Unit,
+  )
+
+  private fun captureSidewallScans(): MutableList<SidewallScanCall> {
+    val calls = mutableListOf<SidewallScanCall>()
+    impl.runSidewallScan = { _, _, _, onEvent, onResult -> calls += SidewallScanCall(onEvent, onResult) }
+    return calls
+  }
+
+  private fun captureSidewallEvents(): MutableList<Map<String, Any?>> {
+    val events = mutableListOf<Map<String, Any?>>()
+    impl.emitSidewallEvent = { events += it }
+    return events
+  }
+
+  @Test
+  fun `tireSidewallScan without scanId passes no onEvent to the SDK`() {
+    val calls = captureSidewallScans()
+
+    impl.tireSidewallScan(JavaOnlyMap().apply { putString("clientId", "c") }, CapturingPromise())
+
+    assertNull(calls.single().onEvent)
+  }
+
+  @Test
+  fun `tireSidewallScan forwards known events with the scan id in order`() {
+    val calls = captureSidewallScans()
+    val events = captureSidewallEvents()
+
+    impl.tireSidewallScan(
+      JavaOnlyMap().apply {
+        putString("clientId", "c")
+        putInt(SidewallEventConstants.OPTION_SCAN_ID, 7)
+      },
+      CapturingPromise(),
+    )
+    val onEvent = assertNotNull(calls.single().onEvent)
+    onEvent(mockk<TswScanEvent.CameraStarted>())
+    onEvent(mockk<TswScanEvent.ScannerClosed>())
+
+    assertEquals(
+      listOf(
+        mapOf<String, Any?>(
+          SidewallEventConstants.KEY_SCAN_ID to 7,
+          SidewallEventConstants.KEY_TYPE to SidewallEventConstants.TYPE_CAMERA_STARTED,
+        ),
+        mapOf<String, Any?>(
+          SidewallEventConstants.KEY_SCAN_ID to 7,
+          SidewallEventConstants.KEY_TYPE to SidewallEventConstants.TYPE_SCANNER_CLOSED,
+        ),
+      ),
+      events,
+    )
+  }
+
+  @Test
+  fun `an unknown SDK event is not forwarded`() {
+    val events = captureSidewallEvents()
+
+    impl.forwardSidewallEvent(1, mockk<TswScanEvent>())
+
+    assertTrue(events.isEmpty())
+  }
+
+  @Test
+  fun `a second sidewall scan is accepted while the first is pending, and each resolves its own promise`() {
+    val calls = captureSidewallScans()
+    val first = CapturingPromise()
+    val second = CapturingPromise()
+
+    impl.tireSidewallScan(JavaOnlyMap().apply { putString("clientId", "c") }, first)
+    impl.tireSidewallScan(JavaOnlyMap().apply { putString("clientId", "c") }, second)
+    assertEquals(2, calls.size)
+    calls[1].onResult(TswScanResult.Aborted)
+    calls[0].onResult(TswScanResult.Aborted)
+
+    assertEquals("aborted", (first.resolvedValue as WritableMap).getString("kind"))
+    assertEquals("aborted", (second.resolvedValue as WritableMap).getString("kind"))
   }
 
   // --- Tire Sidewall (TSW) serialization and config mapping ---

@@ -25,6 +25,10 @@ export interface ScanConfig {
 export type HeatmapStyle = 'Colored' | 'Grayscale';
 
 export interface UIConfig {
+  /**
+   * The built-in scan UI. `'Neon'` is the default. `'Classic'` is deprecated
+   * and will be removed in the next major release; use `'Neon'`.
+   */
   appearance?: Appearance;
   distanceIndicatorConfig?: DistanceIndicatorConfig;
   focusPointTooltipConfig?: FocusPointTooltipConfig;

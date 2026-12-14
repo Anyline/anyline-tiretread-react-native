@@ -1,5 +1,10 @@
-import { NativeModules, Platform } from 'react-native';
+import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import type { Spec } from './types/NativeAnylineTtrModule';
+import {
+  SidewallEventWire,
+  TswScanEventRouter,
+  type TswScanEvent,
+} from './tire_sidewall_events';
 
 const NativeAnylineTtrModule =
   NativeModules.AnylineTtrMobileWrapperReactNative as Spec | undefined;
@@ -127,8 +132,21 @@ export type {
   TswScanAborted,
   TswScanFailed,
 } from './generated/tire_sidewall';
+export { TswScanEventType } from './tire_sidewall_events';
+export type {
+  TswScanEvent,
+  KnownTswScanEventType,
+} from './tire_sidewall_events';
 
 const AnylineTtrMobileWrapperReactNative = NativeAnylineTtrModule;
+
+// One subscription to the native sidewall event, created on the first scan
+// that passes onEvent and never removed (see TswScanEventRouter).
+const sidewallEvents = new TswScanEventRouter((listener) => {
+  new NativeEventEmitter(
+    NativeModules.AnylineTtrMobileWrapperReactNative
+  ).addListener(SidewallEventWire.EVENT_NAME, listener);
+});
 
 export function isDeviceSupported(): Promise<SdkResult<boolean>> {
   return AnylineTtrMobileWrapperReactNative.isDeviceSupported();
@@ -265,15 +283,40 @@ export const TireSidewall = {
    * Launches the sidewall scanner and resolves with the {@link TswScanOutcome}
    * once the user completes, aborts, or the scan fails. `clientId` is the
    * Anyline-provided cloud API client ID for the sidewall service.
+   *
+   * `onEvent` is optional and receives the scan's {@link TswScanEvent}s:
+   * `TswScanEventType.CameraStarted` when the camera shows its first frame,
+   * and `TswScanEventType.ScannerClosed` once the scanner is gone and the
+   * camera is released. Starting another scan from `ScannerClosed` is
+   * supported. The promise can resolve before or after `ScannerClosed`. A
+   * refused scan (for example, one already running) sends no events. New
+   * event types may be added, so keep a `default` branch when you switch over
+   * `event.type`.
    */
-  scan(args: {
+  async scan(args: {
     clientId: string;
     config?: TireSidewallConfig | null;
+    onEvent?: (event: TswScanEvent) => void;
   }): Promise<TswScanOutcome> {
-    return AnylineTtrMobileWrapperReactNative.tireSidewallScan({
+    const scanId = args.onEvent ? sidewallEvents.register(args.onEvent) : null;
+    const options = {
       clientId: args.clientId,
       configJson: args.config ? JSON.stringify(args.config) : null,
-    });
+      ...(scanId != null ? { scanId } : {}),
+    };
+    if (scanId == null) {
+      return AnylineTtrMobileWrapperReactNative.tireSidewallScan(options);
+    }
+    let outcome: TswScanOutcome;
+    try {
+      outcome =
+        await AnylineTtrMobileWrapperReactNative.tireSidewallScan(options);
+    } catch (error) {
+      sidewallEvents.drop(scanId);
+      throw error;
+    }
+    sidewallEvents.settle(scanId, outcome);
+    return outcome;
   },
 
   /**

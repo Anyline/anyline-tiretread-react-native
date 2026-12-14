@@ -19,6 +19,7 @@ import {
   isDeviceSupported,
   scan,
   TireSidewall,
+  TswScanEventType,
   type ScanOptions,
   type SdkError,
   type ShoulderWear,
@@ -74,10 +75,6 @@ import {
 // SDK defaults; the picker in the Tire Tread card selects the base config.
 const CONFIGS: { label: string; config: TireTreadConfig | null }[] = [
   { label: 'Default config', config: null },
-  {
-    label: 'classic_appearance.json',
-    config: require('./assets/config/classic_appearance.json') as TireTreadConfig,
-  },
   {
     label: 'full_config.json',
     config: require('./assets/config/full_config.json') as TireTreadConfig,
@@ -325,18 +322,49 @@ export default function App(): React.JSX.Element {
     }
   }, [measurementUUID, isFetchingResult, showToast]);
 
+  // Whether the reading is still pending; read by onEvent, which outlives the
+  // render that started the scan.
+  const sidewallReadingPendingRef = React.useRef(false);
+
   const handleSidewallScanPress = React.useCallback(async () => {
     if (isSidewallScanning) return;
     setSidewallOutcome(null);
     setSidewallStatus('');
     setIsSidewallScanning(true);
+    sidewallReadingPendingRef.current = true;
     try {
       // The sidewall scanner is standalone: it needs no initialize() and is
       // authed by its own cloud API client ID rather than the TTR license key.
+      //
+      // onEvent reports what happens during the scan. ScannerClosed means the
+      // scanner is gone and the camera is released: the point to start your
+      // next step, even one that opens the camera. The reading still arrives
+      // separately as the outcome, before or after ScannerClosed.
       const outcome = await TireSidewall.scan({
         clientId: Config.TTR_SIDEWALL_CLIENT_ID || '',
         config: includeCorrelationId ? { correlationId } : undefined,
+        onEvent: (event) => {
+          switch (event.type) {
+            case TswScanEventType.CameraStarted:
+              // A scan that fails right after the camera starts can deliver its
+              // outcome first; don't overwrite it.
+              if (sidewallReadingPendingRef.current) {
+                setSidewallStatus('Camera started');
+              }
+              break;
+            case TswScanEventType.ScannerClosed:
+              // The reading may already be here; only show the wait if it isn't.
+              if (sidewallReadingPendingRef.current) {
+                setSidewallStatus('Scanner closed, waiting for the reading…');
+              }
+              break;
+            default:
+              // Newer plugin versions can add events.
+              break;
+          }
+        },
       });
+      sidewallReadingPendingRef.current = false;
       setSidewallOutcome(outcome);
       if (outcome.kind === 'completed') {
         const detectedWidth = tireWidthFromResultJson(outcome.resultJson);
@@ -357,6 +385,7 @@ export default function App(): React.JSX.Element {
       setSidewallStatus('Sidewall scan aborted');
       setSidewallIsError(true);
     } catch (_error) {
+      sidewallReadingPendingRef.current = false;
       setSidewallStatus('Failed (unexpected error)');
       setSidewallIsError(true);
       showToast('Unexpected sidewall scan error');

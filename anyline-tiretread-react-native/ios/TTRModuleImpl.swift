@@ -110,22 +110,49 @@ final class BundleWrapperVersionProvider: TTRWrapperVersionProviding {
   }
 }
 
+/// Wire names of the sidewall scan events, shared with `SidewallEventWire` and
+/// `TswScanEventType` in `src/tire_sidewall_events.ts` and with
+/// `SidewallEventConstants` on Android.
+enum SidewallEventConstants {
+  /// The one native event that carries every sidewall scan event.
+  static let eventName = "AnylineTswScanEvent"
+  /// Scan option set only when the JS caller passed onEvent; echoed on every event.
+  static let optionScanId = "scanId"
+  static let keyScanId = "scanId"
+  static let keyType = "type"
+  static let typeCameraStarted = "cameraStarted"
+  static let typeScannerClosed = "scannerClosed"
+  /// Outcome key: true when the plugin refused the scan before presenting a scanner.
+  static let outcomeRefused = "refused"
+}
+
 class TTRModuleImpl {
   var runtime: TTRRuntimeProtocol
   var scanner: TTRScannerProtocol
   private let testingBridge: TTRTestingBridgeProtocol
   private let wrapperVersionProvider: TTRWrapperVersionProviding
   private var scanCompletion: ((Any) -> Void)?
-  private var sidewallScanCompletion: ((Any) -> Void)?
-  /// Launches the sidewall scanner. Injectable for tests; defaults to the real
-  /// SDK scanner.
+  /// Launches the sidewall scanner. `onEvent` is nil when the JS caller passed
+  /// no onEvent, so the SDK keeps its single-flight guard until the result, as
+  /// before events existed. Injectable for tests; defaults to the real SDK
+  /// scanner.
   var runSidewallScan:
-    (UIViewController, String, TswScannerConfig, @escaping (TswScanResult) -> Void) -> Void = {
-      from, clientId, config, onResult in
-      AnylineTireSidewallScanner().scan(from: from, clientId: clientId, config: config) { result in
-        onResult(result)
+    (UIViewController, String, TswScannerConfig, ((TswScanEvent) -> Void)?, @escaping (TswScanResult) -> Void) -> Void = {
+      from, clientId, config, onEvent, onResult in
+      let scanner = AnylineTireSidewallScanner()
+      if let onEvent = onEvent {
+        scanner.scan(from: from, clientId: clientId, config: config, onEvent: onEvent) { result in
+          onResult(result)
+        }
+      } else {
+        scanner.scan(from: from, clientId: clientId, config: config) { result in
+          onResult(result)
+        }
       }
     }
+  /// Sends one sidewall scan event (scan id, event type) to JS. Set by the
+  /// plugin; injectable for tests.
+  var emitSidewallEvent: ((Int, String) -> Void)?
   weak var presenter: TTRPresenter?
 
   init(
@@ -303,18 +330,15 @@ class TTRModuleImpl {
     wrapperVersionProvider.currentVersion()
   }
 
+  /// Each scan replies through its own `completion`. The single-flight guard is
+  /// the SDK's: it refuses a second scan with ALREADY_RUNNING and accepts one
+  /// started from ScannerClosed.
   func tireSidewallScan(options: NSDictionary, completion: @escaping (Any) -> Void) {
     ttrDebugLog("TTRModuleImpl.tireSidewallScan start")
-    if sidewallScanCompletion != nil {
-      ttrDebugLog("TTRModuleImpl.tireSidewallScan already-running short-circuit")
-      completion(sidewallFailedOutcome(code: .alreadyRunning, message: "A sidewall scan is already in progress."))
-      return
-    }
-
     guard let vc = presenter?.presentedViewController() else {
       ttrDebugLog("TTRModuleImpl.tireSidewallScan missing presenter view controller")
       completion(
-        sidewallFailedOutcome(
+        sidewallRefusedOutcome(
           code: .invalidArgument,
           message: "Cannot start sidewall scan because no active iOS view controller is available. Call it only after the React Native screen is mounted and the app is in the foreground."
         )
@@ -324,12 +348,28 @@ class TTRModuleImpl {
 
     let clientId = (options["clientId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let configJson = options["configJson"] as? String
-    sidewallScanCompletion = completion
-
-    runSidewallScan(vc, clientId, buildSidewallConfig(configJson)) { [weak self] result in
-      guard let self = self, let pending = self.consumeSidewallCompletion() else { return }
-      pending(self.serializeSidewall(result))
+    let scanId = (options[SidewallEventConstants.optionScanId] as? NSNumber)?.intValue
+    let onEvent: ((TswScanEvent) -> Void)? = scanId.map { id in
+      { [weak self] event in self?.forwardSidewallEvent(scanId: id, event: event) }
     }
+
+    runSidewallScan(vc, clientId, buildSidewallConfig(configJson), onEvent) { [weak self] result in
+      guard let self = self else { return }
+      completion(self.serializeSidewall(result))
+    }
+  }
+
+  /// Forwards a known SDK event to JS. An event type this plugin version does
+  /// not know is not forwarded.
+  func forwardSidewallEvent(scanId: Int, event: TswScanEvent) {
+    guard let type = Self.sidewallEventType(event) else { return }
+    emitSidewallEvent?(scanId, type)
+  }
+
+  static func sidewallEventType(_ event: TswScanEvent) -> String? {
+    if event is TswScanEvent.CameraStarted { return SidewallEventConstants.typeCameraStarted }
+    if event is TswScanEvent.ScannerClosed { return SidewallEventConstants.typeScannerClosed }
+    return nil
   }
 
   func tireSidewallIsSupported(completion: @escaping (Any) -> Void) {
@@ -345,12 +385,6 @@ class TTRModuleImpl {
         completion(["supported": true, "userResolvable": false])
       }
     }
-  }
-
-  private func consumeSidewallCompletion() -> ((Any) -> Void)? {
-    let completion = sidewallScanCompletion
-    sidewallScanCompletion = nil
-    return completion
   }
 
   private func serializeSidewall(_ result: TswScanResult) -> Any {
@@ -374,14 +408,15 @@ class TTRModuleImpl {
     return ["kind": "aborted"]
   }
 
-  private func sidewallFailedOutcome(code: ErrorCode, message: String) -> [String: Any] {
+  /// A scan the plugin refused before presenting a scanner: no event follows.
+  private func sidewallRefusedOutcome(code: ErrorCode, message: String) -> [String: Any] {
     let error = SdkError(
       code: code,
       type: ErrorType.companion.fromCode(code: code),
       message: message,
       debug: nil
     )
-    return ["kind": "failed", "error": error.toMap()]
+    return ["kind": "failed", "error": error.toMap(), SidewallEventConstants.outcomeRefused: true]
   }
 
   private func buildSidewallConfig(_ configJson: String?) -> TswScannerConfig {

@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.0.0] - 2026-12-14
+
+### Breaking Changes
+
+- **Minimum React Native version raised to 0.79** (was 0.75), and **minimum Expo SDK to 53** (was 52). The bundled Anyline Tire Tread SDK 17.0.0 needs Kotlin 2.2 on Android, and the Gradle plugin of React Native 0.75 to 0.78 does not work with Kotlin 2.2.
+- **[Android] Kotlin 2.2 or later is required** (was 2.0.21). With an older Kotlin, the Android build stops with `@anyline/tire-tread-react-native-module needs Kotlin 2.2 or later on Android`.
+  - **Bare React Native:** in `android/build.gradle`, set `kotlinVersion = "2.2.21"` and give the Kotlin Gradle plugin that version: `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")`. The React Native template declares the Kotlin Gradle plugin without a version, and then `kotlinVersion` alone does not change the Kotlin compiler.
+  - **Expo:** set the Kotlin version with `expo-build-properties` and keep this module's plugin in your app config: `["expo-build-properties", { "android": { "kotlinVersion": "2.2.20" } }]`. The plugin applies the matching Kotlin Gradle plugin version for you, and the KSP version on Expo SDK 53. Use a Kotlin version your Expo SDK supports (Expo SDK 54: up to 2.2.20). On Expo SDK 55, also update `react-native-gesture-handler` to 2.33.1 or later.
+  - See "Kotlin 2.2" and "Expo" in the README.
+
+### Added
+
+- Tire Sidewall scan events. `TireSidewall.scan` takes an optional `onEvent` callback that receives `TswScanEventType.CameraStarted` when the camera shows its first frame and `TswScanEventType.ScannerClosed` once the scanner is gone and the camera is released. From `ScannerClosed` on, your app can open the camera again, for example to start the next scan. Calls without `onEvent` behave as before. See "Scan events" in the README.
+
+### Changed
+
+- Updated the bundled Anyline Tire Tread SDK to **17.0.0** (Android & iOS). It uses Ktor 3.6.2 and no longer brings OkHttp into your Android app. Its changes are listed in this section.
+- [iOS] The bundled Tire Tread SDK now includes an Apple privacy manifest, so App Store Connect no longer reports missing API declarations for it. After updating, review your app's privacy report in Xcode. See [iOS Privacy Manifest](https://documentation.anyline.com/tiretreadsdk-component/latest/advanced/ios-privacy-manifest.html).
+- [Android] The Expo config plugin now also makes the Kotlin Gradle plugin follow `android.kotlinVersion`, and stops the build with a clear message when the Kotlin version is older than 2.2.
+
+### Deprecated
+
+- The Classic appearance (`appearance: 'Classic'` in `uiConfig`) is deprecated and will be removed in the next major release. Use `'Neon'`, the default. Classic keeps working until it is removed.
+
+### Fixed
+
+- [Android] Fixed the Tire Sidewall Scanner failing right after the camera opened in release builds made with Android Gradle Plugin 9 and R8 ("Couldn't find TensorFlow Lite runtime's InterpreterFactoryImpl class"). The bundled Tire Tread SDK now ships the R8 rules TensorFlow Lite needs.
+
+### Security
+
+- The bundled Tire Tread SDK 17.0.0 uses Ktor 3.6.2, which fixes CVE-2024-49580, CVE-2025-29904 and the Ktor CVEs published in 2026. Dependency scanners reported the first two for earlier versions.
+
+### Dependencies
+Tire Tread SDK 17.0.0: [Release Notes](https://documentation.anyline.com/tiretreadsdk-component/latest/release-notes.html#17-0-0-2026-12-14).
+
 ## [16.2.0] - 2026-11-05
 
 ### Added
