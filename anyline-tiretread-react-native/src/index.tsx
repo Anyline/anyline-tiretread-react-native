@@ -27,7 +27,6 @@ import type { Heatmap } from './generated/heatmap_payload';
 import type { InitOptions } from './generated/init_options';
 import type {
   TreadDepthResult,
-  TreadResultRegion,
   ShoulderWear,
   TreadDepthFeedbackRegion,
   MeasurementInfo,
@@ -76,9 +75,10 @@ export type { Heatmap };
 
 export type { InitOptions };
 
+export { TreadResultRegion } from './tread_result_region';
+
 export type {
   TreadDepthResult,
-  TreadResultRegion,
   ShoulderWear,
   TreadDepthFeedbackRegion,
   MeasurementInfo,
@@ -214,6 +214,12 @@ export function sendCommentFeedback(
   });
 }
 
+/**
+ * Sends the user corrected tread depth of each region, ordered from left to
+ * right. Only `available` and `value_mm` are sent: build the regions with
+ * `TreadResultRegion.initMm`, `initInch` or `initInch32nds`, which set
+ * `value_mm` from the unit the user entered.
+ */
 export function sendTreadDepthResultFeedback(
   measurementUUID: string,
   treadResultRegions: TreadDepthFeedbackRegion[]

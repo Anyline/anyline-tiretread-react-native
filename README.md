@@ -96,6 +96,7 @@ import {
   sendCommentFeedback,
   sendTreadDepthResultFeedback,
   sendTireIdFeedback,
+  TreadResultRegion,
   type TireTreadConfig,
   type ScanOutcome,
   type TreadDepthResult,
@@ -186,11 +187,12 @@ After reviewing results, you can submit corrections to improve future measuremen
 // Attach a comment
 await sendCommentFeedback(measurementUUID, 'Tire was wet during scan');
 
-// Submit corrected tread depth values
+// Submit corrected tread depth values, one region per scanned region, left to right.
+// Build each region from the unit the user entered: only value_mm is sent.
 await sendTreadDepthResultFeedback(measurementUUID, [
-  { available: true, value_mm: 5.2 },
-  { available: true, value_mm: 4.8 },
-  { available: true, value_mm: 5.0 },
+  TreadResultRegion.initMm(true, 5.2),
+  TreadResultRegion.initInch(true, 0.19),
+  TreadResultRegion.initInch32nds(true, 6),
 ]);
 
 // Submit a tire identifier
@@ -213,6 +215,7 @@ All functions are fully typed. Return types and error shapes are available via T
 
 - `sendCommentFeedback(measurementUUID, comment)` — Attach a text comment to a measurement
 - `sendTreadDepthResultFeedback(measurementUUID, treadResultRegions)` — Submit corrected tread depth values
+- `TreadResultRegion.initMm(available, valueMm)`, `initInch(available, valueInch)`, `initInch32nds(available, valueInch32nds)`: build a region for `sendTreadDepthResultFeedback`. Only `value_mm` is sent, so a correction made by changing `value_inch` or `value_inch_32nds` on a result is lost; use these instead
 - `sendTireIdFeedback(measurementUUID, tireId)` — Submit a corrected tire identifier
 
 ### Utility
@@ -341,8 +344,8 @@ A successful `getResult` call returns a `TreadDepthResult`. Here's what you get 
 {
   available: boolean,               // false if this region couldn't be measured
   value_mm: number,                 // depth in millimeters
-  value_inch: number,               // depth in inches
-  value_inch_32nds: number,         // depth in 32nds of an inch
+  value_inch: number,               // depth in inches, derived from value_mm
+  value_inch_32nds: number,         // depth in 32nds of an inch, derived from value_mm
 }
 
 // MeasurementStatus:
