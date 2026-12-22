@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [17.1.0] - 2026-12-22
+
+### Added
+
+- `TreadResultRegion.initMm`, `TreadResultRegion.initInch` and `TreadResultRegion.initInch32nds` create a tread depth region from a value in millimeters, inches or 32nds of an inch. Use them to build the regions you send with `sendTreadDepthResultFeedback`.
+
+### Fixed
+
+- Tread depth corrections entered in inches or 32nds of an inch could be lost. `sendTreadDepthResultFeedback` sends only `value_mm`, so changing `value_inch` or `value_inch_32nds` on a region from the result had no effect. Create the regions with the new functions instead: they set `value_mm` from the unit you pass. The README now says that only `value_mm` is sent.
+
+### Dependencies
+
+Tire Tread SDK 17.0.0 (unchanged): [Release Notes](https://documentation.anyline.com/tiretreadsdk-component/latest/release-notes.html#17-0-0-2026-12-14).
+
 ## [17.0.0] - 2026-12-14
 
 ### Breaking Changes

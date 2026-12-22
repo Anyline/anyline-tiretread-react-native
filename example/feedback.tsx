@@ -14,6 +14,7 @@ import {
   sendCommentFeedback,
   sendShoulderWearFeedback,
   sendTreadDepthResultFeedback,
+  TreadResultRegion,
   type MeasurementInfo,
   type SdkResult,
   type ShoulderWear,
@@ -31,8 +32,6 @@ import { SoftButton } from './explorer-ui';
  */
 
 type Dialog = 'comment' | 'mm' | 'inch32' | 'shoulderWear';
-
-const MM_PER_INCH = 25.4;
 
 export function FeedbackSection({
   measurementUUID,
@@ -203,12 +202,11 @@ function ValuesDialog({
     const regions = values.map((text): TreadDepthFeedbackRegion => {
       const value = parseFloat(text.replace(',', '.'));
       if (text.trim() === '' || Number.isNaN(value)) {
-        return { available: false, value_mm: 0 };
+        return TreadResultRegion.initMm(false, 0);
       }
-      return {
-        available: true,
-        value_mm: unit === 'mm' ? value : (value / 32) * MM_PER_INCH,
-      };
+      return unit === 'mm'
+        ? TreadResultRegion.initMm(true, value)
+        : TreadResultRegion.initInch32nds(true, value);
     });
     onSend(regions);
   };
